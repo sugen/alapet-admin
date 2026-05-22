@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { AdminToast } from "@/components/admin-toast";
 import { RefreshCw, Save, ShieldCheck } from "lucide-react";
 import { useAdminAccess } from "@/components/admin-access-context";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,7 @@ export function AdminAccountForm() {
   const [accounts, setAccounts] = useState<AdminRow[]>([]);
   const [roles, setRoles] = useState<AdminRow[]>([]);
   const [form, setForm] = useState<AccountFormState>(initialForm);
-  const [message, setMessage] = useState("");
+  const [feedback, setFeedback] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const canCreate = can("admin_accounts:create");
@@ -39,9 +40,9 @@ export function AdminAccountForm() {
       ]);
       setAccounts(accountResult.items);
       setRoles(roleResult.items.filter((role) => role.status === "active"));
-      setMessage("");
+      setFeedback(null);
     } catch (error) {
-      setMessage(apiFailureMessage(error, "加载后台账号失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "加载后台账号失败") });
     } finally {
       setIsLoading(false);
     }
@@ -61,7 +62,7 @@ export function AdminAccountForm() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form.roleIds.length) {
-      setMessage("请至少选择一个角色");
+      setFeedback({ tone: "error", text: "请至少选择一个角色" });
       return;
     }
     try {
@@ -75,9 +76,9 @@ export function AdminAccountForm() {
       });
       setForm(initialForm);
       await loadData();
-      setMessage("后台账号已保存");
+      setFeedback({ tone: "success", text: "后台账号已保存" });
     } catch (error) {
-      setMessage(apiFailureMessage(error, "保存后台账号失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "保存后台账号失败") });
     }
   }
 
@@ -85,9 +86,9 @@ export function AdminAccountForm() {
     try {
       await entityAction("admin-accounts", id, status === "active" ? "disable" : "enable");
       await loadData();
-      setMessage("账号状态已更新");
+      setFeedback({ tone: "success", text: "账号状态已更新" });
     } catch (error) {
-      setMessage(apiFailureMessage(error, "更新账号状态失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "更新账号状态失败") });
     }
   }
 
@@ -95,15 +96,14 @@ export function AdminAccountForm() {
     try {
       await submitEntity("admin-accounts", { roleIds: [roleId] }, account.id);
       await loadData();
-      setMessage("账号角色已更新");
+      setFeedback({ tone: "success", text: "账号角色已更新" });
     } catch (error) {
-      setMessage(apiFailureMessage(error, "更新账号角色失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "更新账号角色失败") });
     }
   }
 
   return (
     <div className="grid gap-6">
-      {message ? <p className="rounded-md border border-line bg-white p-4 text-sm text-ink/70">{message}</p> : null}
       {canCreate ? (
         <form onSubmit={handleSubmit} className="grid gap-5 rounded-md border border-line bg-white p-5 shadow-soft">
           <div className="grid gap-4 lg:grid-cols-3">
@@ -162,6 +162,7 @@ export function AdminAccountForm() {
         </div>
       </div>
       <div className="rounded-md border border-line bg-white p-4 text-sm text-ink/65"><ShieldCheck className="mr-2 inline h-4 w-4 text-gold" />后台账号必须关联有效自然人用户，并至少绑定一个有效角色。</div>
+      {feedback ? <AdminToast tone={feedback.tone} text={feedback.text} onDismiss={() => setFeedback(null)} /> : null}
     </div>
   );
 }

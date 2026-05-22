@@ -6,7 +6,8 @@
     "dev": "next dev -p 3100",
     "build": "next build",
     "start": "next start -p 3100",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "export:code": "bash ../scripts/export-code.sh ala-pet-admin"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

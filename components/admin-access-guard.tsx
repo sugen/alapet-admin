@@ -7,7 +7,12 @@ import { AdminAccessProvider } from "@/components/admin-access-context";
 import { getAdminMe, type AdminMe } from "@/lib/api";
 import { clearAdminToken, getAdminToken } from "@/lib/admin-session";
 
-export function AdminAccessGuard({ children }: { children: ReactNode }) {
+type AdminAccessGuardProps = {
+  children: (me: AdminMe) => ReactNode;
+  loadingFallback?: ReactNode;
+};
+
+export function AdminAccessGuard({ children, loadingFallback }: AdminAccessGuardProps) {
   const router = useRouter();
   const pathname = usePathname() || "/";
   const [me, setMe] = useState<AdminMe | null>(null);
@@ -36,14 +41,14 @@ export function AdminAccessGuard({ children }: { children: ReactNode }) {
   }, [router]);
 
   if (!me) {
-    return <div className="grid min-h-screen place-items-center bg-[#f4f1ea] text-sm font-medium text-ink/60">正在确认登录状态</div>;
+    return <>{loadingFallback ?? <div className="grid min-h-screen place-items-center bg-[#f4f1ea] text-sm font-medium text-ink/60">正在确认登录状态</div>}</>;
   }
 
   if (!canAccessPath(me, pathname)) {
     return <AccessDenied />;
   }
 
-  return <AdminAccessProvider value={me}>{children}</AdminAccessProvider>;
+  return <AdminAccessProvider value={me}>{children(me)}</AdminAccessProvider>;
 }
 
 function canAccessPath(me: AdminMe, pathname: string) {

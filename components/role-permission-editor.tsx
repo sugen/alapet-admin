@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { AdminToast } from "@/components/admin-toast";
 import { RefreshCw, Save, ShieldCheck } from "lucide-react";
 import { useAdminAccess } from "@/components/admin-access-context";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,7 @@ export function RolePermissionEditor() {
   const [selectedPermissionIds, setSelectedPermissionIds] = useState<string[]>([]);
   const [roleForm, setRoleForm] = useState(emptyRoleForm);
   const [newRoleForm, setNewRoleForm] = useState(emptyRoleForm);
-  const [message, setMessage] = useState("");
+  const [feedback, setFeedback] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const selectedRole = useMemo(() => roles.find((role) => role.id === selectedRoleId), [roles, selectedRoleId]);
@@ -46,9 +47,9 @@ export function RolePermissionEditor() {
       if (nextRole) {
         selectRole(nextRole);
       }
-      setMessage("");
+      setFeedback(null);
     } catch (error) {
-      setMessage(apiFailureMessage(error, "加载角色权限失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "加载角色权限失败") });
     } finally {
       setIsLoading(false);
     }
@@ -74,10 +75,10 @@ export function RolePermissionEditor() {
     try {
       const result = await submitEntity("admin-roles", { roleCode: newRoleForm.roleCode, roleName: newRoleForm.roleName, description: newRoleForm.description, menuIds: [], permissionIds: [] });
       setNewRoleForm(emptyRoleForm);
-      setMessage("角色已创建");
+      setFeedback({ tone: "success", text: "角色已创建" });
       await loadData(String(result.data.id ?? selectedRoleId));
     } catch (error) {
-      setMessage(apiFailureMessage(error, "创建角色失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "创建角色失败") });
     }
   }
 
@@ -85,10 +86,10 @@ export function RolePermissionEditor() {
     if (!selectedRole) return;
     try {
       await submitEntity("admin-roles", { roleName: roleForm.roleName, description: roleForm.description }, selectedRole.id);
-      setMessage("角色信息已保存");
+      setFeedback({ tone: "success", text: "角色信息已保存" });
       await loadData(selectedRole.id);
     } catch (error) {
-      setMessage(apiFailureMessage(error, "保存角色失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "保存角色失败") });
     }
   }
 
@@ -96,10 +97,10 @@ export function RolePermissionEditor() {
     if (!selectedRole) return;
     try {
       await submitEntity("admin-roles", { menuIds: selectedMenuIds }, selectedRole.id);
-      setMessage("菜单权限已保存");
+      setFeedback({ tone: "success", text: "菜单权限已保存" });
       await loadData(selectedRole.id);
     } catch (error) {
-      setMessage(apiFailureMessage(error, "保存菜单权限失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "保存菜单权限失败") });
     }
   }
 
@@ -107,17 +108,16 @@ export function RolePermissionEditor() {
     if (!selectedRole) return;
     try {
       await submitEntity("admin-roles", { permissionIds: selectedPermissionIds }, selectedRole.id);
-      setMessage("操作权限已保存");
+      setFeedback({ tone: "success", text: "操作权限已保存" });
       await loadData(selectedRole.id);
     } catch (error) {
-      setMessage(apiFailureMessage(error, "保存操作权限失败"));
+      setFeedback({ tone: "error", text: apiFailureMessage(error, "保存操作权限失败") });
     }
   }
 
   return (
     <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
       <div className="grid gap-4 content-start">
-        {message ? <p className="rounded-md border border-line bg-white p-4 text-sm text-ink/70">{message}</p> : null}
         <div className="rounded-md border border-line bg-white shadow-soft">
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <p className="font-semibold text-ink">角色列表</p>
@@ -198,6 +198,7 @@ export function RolePermissionEditor() {
           </div>
         </section>
       </div>
+      {feedback ? <AdminToast tone={feedback.tone} text={feedback.text} onDismiss={() => setFeedback(null)} /> : null}
     </div>
   );
 }

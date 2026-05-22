@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { CheckCircle2, EyeOff, PauseCircle, RotateCcw, Trash2, XCircle } from "lucide-react";
 import { useAdminAccess } from "@/components/admin-access-context";
@@ -15,31 +16,75 @@ type DataTableProps = {
 };
 
 export function DataTable({ rows = [], entity, isLoading = false, emptyText = "暂无数据", onAction }: DataTableProps) {
+  const [detailRow, setDetailRow] = useState<AdminRow | null>(null);
+  const [showOverflowRows, setShowOverflowRows] = useState(false);
+  const collapsedRows = useMemo(() => rows.slice(0, 8), [rows]);
+  const overflowRows = useMemo(() => rows.slice(8), [rows]);
+  const tableRows = showOverflowRows ? rows : collapsedRows;
   const baseColumns = columnsFor(entity);
+  const detailColumn: ColumnDef<AdminRow>[] = entity
+    ? [
+        {
+          id: "detail",
+          header: "详情",
+          cell: ({ row }) => (
+            <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => setDetailRow(row.original)}>
+              详情
+            </Button>
+          )
+        }
+      ]
+    : [];
   const actionColumn: ColumnDef<AdminRow>[] = entity ? [{ id: "actions", header: "操作", cell: ({ row }) => <ActionButtons entity={entity} id={row.original.id} onAction={onAction} /> }] : [];
-  const table = useReactTable({ data: rows, columns: [...baseColumns, ...actionColumn], getCoreRowModel: getCoreRowModel() });
+  const table = useReactTable({ data: tableRows, columns: [...baseColumns, ...detailColumn, ...actionColumn], getCoreRowModel: getCoreRowModel() });
+  const allColumns = table.getAllColumns();
 
   return (
-    <div className="overflow-hidden rounded-md border border-line bg-white shadow-soft">
-      <div className="overflow-x-auto">
-        <table className="min-w-[920px] w-full border-collapse text-left text-sm">
-          <thead className="bg-ink text-ivory">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id}>{headerGroup.headers.map((header) => <th key={header.id} className="whitespace-nowrap px-4 py-3 font-medium">{flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr>
-            ))}
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr><td className="px-4 py-8 text-center text-ink/55" colSpan={table.getAllColumns().length}>正在加载列表...</td></tr>
-            ) : table.getRowModel().rows.length ? (
-              table.getRowModel().rows.map((row) => <tr key={row.id} className="border-t border-line">{row.getVisibleCells().map((cell) => <td key={cell.id} className="px-4 py-3 align-top text-ink/75">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)
-            ) : (
-              <tr><td className="px-4 py-8 text-center text-ink/55" colSpan={table.getAllColumns().length}>{emptyText}</td></tr>
-            )}
-          </tbody>
-        </table>
+    <>
+      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-line bg-white shadow-soft">
+        <div className="no-scrollbar min-h-0 flex-1 overflow-auto">
+          <table className="w-full min-w-[880px] border-collapse text-left text-sm">
+            <thead className="bg-ink text-ivory">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>{headerGroup.headers.map((header) => <th key={header.id} className="whitespace-nowrap px-4 py-3 font-medium">{flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr>
+              ))}
+            </thead>
+            <tbody>
+              {isLoading ? (
+                Array.from({ length: 8 }, (_, index) => (
+                  <tr key={`loading-${index}`} className="border-t border-line">
+                    {allColumns.map((column, columnIndex) => (
+                      <td key={`${column.id}-${index}`} className="px-4 py-3 align-top">
+                        <div className={`h-4 animate-pulse rounded bg-[#E5DED2] ${columnIndex === 1 ? "w-3/4" : "w-full"}`} />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : table.getRowModel().rows.length ? (
+                table.getRowModel().rows.map((row) => <tr key={row.id} className="border-t border-line">{row.getVisibleCells().map((cell) => <td key={cell.id} className="px-4 py-3 align-top text-ink/75">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)
+              ) : (
+                <tr><td className="px-4 py-8 text-center text-ink/55" colSpan={allColumns.length}>{emptyText}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {!isLoading && overflowRows.length && !showOverflowRows ? (
+          <div className="border-t border-line px-4 py-3">
+            <Button type="button" variant="outline" size="sm" onClick={() => setShowOverflowRows(true)}>
+              更多 {overflowRows.length} 条
+            </Button>
+          </div>
+        ) : null}
+        {!isLoading && overflowRows.length && showOverflowRows ? (
+          <div className="border-t border-line px-4 py-3">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setShowOverflowRows(false)}>
+              收起到首屏
+            </Button>
+          </div>
+        ) : null}
       </div>
-    </div>
+      <DetailsDrawer row={detailRow} onClose={() => setDetailRow(null)} />
+    </>
   );
 }
 
@@ -149,4 +194,34 @@ function StatusBadge({ value }: { value: string }) {
 
 function TypeBadge({ value }: { value: string }) {
   return <span className="inline-flex rounded border border-line bg-ivory px-2 py-1 text-xs font-medium text-ink/70">{value}</span>;
+}
+
+function DetailsDrawer({ row, onClose }: { row: AdminRow | null; onClose: () => void }) {
+  if (!row) return null;
+  const items = Object.entries(row).filter(([, value]) => {
+    if (value === undefined || value === null) return false;
+    if (Array.isArray(value)) return value.length > 0;
+    return String(value).trim() !== "";
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/35" onClick={onClose}>
+      <aside className="h-full w-full max-w-[560px] bg-white shadow-xl" onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <h3 className="text-base font-semibold text-ink">记录详情</h3>
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>关闭</Button>
+        </div>
+        <div className="no-scrollbar h-[calc(100%-57px)] overflow-auto px-5 py-4">
+          <dl className="grid gap-3">
+            {items.map(([key, value]) => (
+              <div key={key} className="rounded-md border border-line bg-[#fdfcf9] px-3 py-2">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">{key}</dt>
+                <dd className="mt-1 break-all text-sm text-ink/80">{Array.isArray(value) ? value.join("、") : String(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </aside>
+    </div>
+  );
 }

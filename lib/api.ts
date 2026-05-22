@@ -93,6 +93,8 @@ type ApiResponse<T> = {
 type ListResponse<T> = {
   items: T[];
   total: number;
+  page: number;
+  page_size: number;
 };
 
 type LoginResponse = {
@@ -105,45 +107,34 @@ const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "";
 const apiMode = process.env.NEXT_PUBLIC_API_MODE || "real";
 const resolvedApiBaseUrl = apiBaseUrl || "http://127.0.0.1:8080";
 
-const initialRows: Record<EntityKind, AdminRow[]> = {
-  "admin-accounts": [],
-  "admin-roles": [],
-  "admin-menus": [],
-  "admin-permissions": [],
-  users: [],
-  "navigation-menus": [],
-  "organization-applications": [],
-  organizations: [],
-  "content-reviews": [],
-  contents: [],
-  comments: [],
-  events: [],
-  reports: [],
-  files: [],
-  "operation-logs": [],
-  "system-settings": []
-};
+async function requestEnvelope<T>(path: string, init?: RequestInit, options: { auth?: boolean } = { auth: true }): Promise<T> {
+  const { response, body } = await fetchAdmin(path, init, options);
+  if (!body || typeof body !== "object") {
+    throw new Error(`API 返回格式异常（${path}，HTTP ${response.status}）`);
+  }
+  const payload = body as Partial<ApiResponse<T>>;
+  if (!response.ok || payload.code !== 0) {
+    const requestId = payload.request_id ? `，request_id=${payload.request_id}` : "";
+    throw new Error(`API 请求失败（${path}）：${payload.message || `HTTP ${response.status}`}${requestId}`);
+  }
+  return payload.data as T;
+}
 
-const emptyAdminMe: AdminMe = {
-  user: { id: "", username: "", email: "", displayName: "", status: "" },
-  admin: { id: "", userId: "", adminName: "", status: "" },
-  roles: [],
-  menus: [],
-  permissions: []
-};
+async function requestList<T>(path: string, init?: RequestInit, options: { auth?: boolean } = { auth: true }): Promise<T> {
+  const { response, body } = await fetchAdmin(path, init, options);
+  if (!response.ok) {
+    const message = typeof body === "object" && body && "message" in body && typeof body.message === "string" ? body.message : `HTTP ${response.status}`;
+    throw new Error(`API 请求失败（${path}）：${message}`);
+  }
+  if (!body || typeof body !== "object") {
+    throw new Error(`API 返回格式异常（${path}，HTTP ${response.status}）`);
+  }
+  return body as T;
+}
 
-const initialStats: DashboardStat[] = [
-  { label: "用户数", value: "0" },
-  { label: "机构数", value: "0" },
-  { label: "待审核机构数", value: "0" },
-  { label: "待审核内容数", value: "0" },
-  { label: "已发布内容数", value: "0" },
-  { label: "评论数", value: "0" }
-];
-
-async function request<T>(path: string, fallback: T, init?: RequestInit, options: { auth?: boolean } = { auth: true }): Promise<T> {
-  if (apiMode !== "real" || !resolvedApiBaseUrl) {
-    return fallback;
+async function fetchAdmin(path: string, init?: RequestInit, options: { auth?: boolean } = { auth: true }) {
+  if (apiMode !== "real") {
+    throw new Error("Admin 后台仅支持正式 API 模式");
   }
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const initHeaders = init?.headers instanceof Headers ? Object.fromEntries(init.headers.entries()) : (init?.headers as Record<string, string> | undefined);
@@ -159,15 +150,8 @@ async function request<T>(path: string, fallback: T, init?: RequestInit, options
     const detail = error instanceof Error && error.message ? error.message : "网络连接失败";
     throw new Error(`API 暂时不可用（${path}）：${detail}`);
   }
-  const body = (await response.json().catch(() => null)) as ApiResponse<T> | null;
-  if (!body) {
-    throw new Error(`API 返回格式异常（${path}，HTTP ${response.status}）`);
-  }
-  if (!response.ok || body.code !== 0) {
-    const requestId = body.request_id ? `，request_id=${body.request_id}` : "";
-    throw new Error(`API 请求失败（${path}）：${body.message || `HTTP ${response.status}`}${requestId}`);
-  }
-  return body.data ?? fallback;
+  const body = await response.json().catch(() => null);
+  return { response, body };
 }
 
 export function apiFailureMessage(error: unknown, action: string) {
@@ -175,55 +159,52 @@ export function apiFailureMessage(error: unknown, action: string) {
   return `${action}：${detail}`;
 }
 
-function listResult<T>(items: T[]): ListResponse<T> {
-  return { items, total: items.length };
-}
-
 export async function loginAdmin(payload: { username: string; password: string }) {
-  return request<LoginResponse>(
+  return requestEnvelope<LoginResponse>(
     "/api/admin/login",
-    { token: "", token_type: "Bearer", expires_at: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString() },
     { method: "POST", body: JSON.stringify(payload) },
     { auth: false }
   );
 }
 
 export async function getAdminMe() {
-  return request<AdminMe>("/api/admin/me", emptyAdminMe);
+  return requestEnvelope<AdminMe>("/api/admin/me");
 }
 
 export async function getDashboard() {
-  return request<{ stats: DashboardStat[]; latestContents: AdminRow[]; latestApplications: AdminRow[] }>("/api/admin/dashboard", {
-    stats: initialStats,
-    latestContents: initialRows.contents,
-    latestApplications: initialRows["organization-applications"]
-  });
+  return requestEnvelope<{ stats: DashboardStat[]; latestContents: AdminRow[]; latestApplications: AdminRow[] }>("/api/admin/dashboard");
 }
 
-export async function listEntityRows(kind: EntityKind, options: { status?: string; pageSize?: number } = {}) {
-  const data = await request<ListResponse<Record<string, unknown>>>(listPath(kind, options), listResult(initialRows[kind] ?? []));
-  return { items: data.items.map(toAdminRow), total: data.total };
+export async function listEntityRows(kind: EntityKind, options: { keyword?: string; status?: string; page?: number; pageSize?: number } = {}) {
+  const data = await requestList<ListResponse<Record<string, unknown>>>(listPath(kind, options));
+  return { items: data.items.map(toAdminRow), total: data.total, page: data.page, pageSize: data.page_size };
 }
 
 export async function submitEntity(kind: EntityKind, payload: Record<string, unknown>, id?: string) {
   const method = id ? "PUT" : "POST";
   const path = id ? `/api/admin/${kind}/${id}` : `/api/admin/${kind}`;
-  const data = await request<Record<string, unknown>>(path, {}, { method, body: JSON.stringify(payload) });
+  const data = await requestEnvelope<Record<string, unknown>>(path, { method, body: JSON.stringify(payload) });
   return { accepted: true, resource: kind, payload, data };
 }
 
 export async function deleteEntity(kind: EntityKind, id: string) {
-  return request<Record<string, unknown>>(`/api/admin/${kind}/${id}`, {}, { method: "DELETE" });
+  return requestEnvelope<Record<string, unknown>>(`/api/admin/${kind}/${id}`, { method: "DELETE" });
 }
 
 export async function entityAction(kind: EntityKind, id: string, action: string, payload: Record<string, unknown> = {}) {
-  return request<Record<string, unknown>>(`/api/admin/${kind}/${id}/${action}`, {}, { method: "POST", body: JSON.stringify(payload) });
+  return requestEnvelope<Record<string, unknown>>(`/api/admin/${kind}/${id}/${action}`, { method: "POST", body: JSON.stringify(payload) });
 }
 
-function listPath(kind: EntityKind, options: { status?: string; pageSize?: number } = {}) {
+function listPath(kind: EntityKind, options: { keyword?: string; status?: string; page?: number; pageSize?: number } = {}) {
   const query = new URLSearchParams();
+  if (options.keyword) {
+    query.set("keyword", options.keyword);
+  }
   if (options.status) {
     query.set("status", options.status);
+  }
+  if (options.page) {
+    query.set("page", String(options.page));
   }
   if (options.pageSize) {
     query.set("page_size", String(options.pageSize));
