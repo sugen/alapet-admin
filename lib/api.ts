@@ -83,6 +83,58 @@ export type AdminMe = {
   permissions: string[];
 };
 
+export type HomePageLink = {
+  label: string;
+  anchor?: string;
+  href?: string;
+};
+
+export type HomePageSectionCopy = {
+  eyebrow: string;
+  title: string;
+  href: string;
+  view_all_label: string;
+};
+
+export type HomePageSections = {
+  indices: HomePageSectionCopy;
+  insights: HomePageSectionCopy;
+  events: HomePageSectionCopy;
+  reports: HomePageSectionCopy;
+  organizations: HomePageSectionCopy;
+};
+
+export type HomePageApply = {
+  eyebrow: string;
+  title: string;
+  description: string;
+  button_label: string;
+  button_href: string;
+};
+
+export type HomePageSettings = {
+  seo_page_title: string;
+  seo_description: string;
+  hero_video_url: string;
+  hero_title_lines: string[];
+  intro_headline: string;
+  intro_nav_label: string;
+  intro_links: HomePageLink[];
+  sections: HomePageSections;
+  apply: HomePageApply;
+};
+
+export type SystemSettingItem<TValue> = {
+  id: string;
+  settingKey: string;
+  settingName: string;
+  status: string;
+  value: TValue;
+  heroVideoUrl?: string;
+  seoPageTitle?: string;
+  seoDescription?: string;
+};
+
 type ApiResponse<T> = {
   code: number;
   message: string;
@@ -173,6 +225,10 @@ export async function getAdminMe() {
 
 export async function getDashboard() {
   return requestEnvelope<{ stats: DashboardStat[]; latestContents: AdminRow[]; latestApplications: AdminRow[] }>("/api/admin/dashboard");
+}
+
+export async function getSystemSetting<TValue = Record<string, unknown>>(id: string) {
+  return requestEnvelope<SystemSettingItem<TValue>>(`/api/admin/system-settings/${id}`);
 }
 
 export async function listEntityRows(kind: EntityKind, options: { keyword?: string; status?: string; page?: number; pageSize?: number } = {}) {
